@@ -1617,4 +1617,8 @@ void nestedForLoopCtrlOpWithExtractedQubit(QCProgramBuilder& b) {
   });
 }
 
+// ===== MY CONTRIBUTION STARTS HERE ======
+
+void ifLet(QCProgramBuilder& b) {}
+
 } // namespace mlir::qc

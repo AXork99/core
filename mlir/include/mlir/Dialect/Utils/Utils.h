@@ -12,10 +12,12 @@
 
 #include <llvm/ADT/STLExtras.h>
 #include <llvm/Support/ErrorHandling.h>
+#include <llvm/Support/LogicalResult.h>
 #include <mlir/Dialect/Arith/IR/Arith.h>
 #include <mlir/IR/Block.h>
 #include <mlir/IR/Builders.h>
 #include <mlir/IR/Location.h>
+#include <mlir/IR/OpImplementation.h>
 #include <mlir/IR/PatternMatch.h>
 #include <mlir/IR/Value.h>
 
@@ -100,54 +102,27 @@ template <typename T>
  * } : !qc.qubit
  * ```
  */
-template <typename QubitType>
 [[nodiscard]]
-ParseResult
+inline ParseResult
 parseTargetAliasing(OpAsmParser& parser, Region& region,
                     SmallVectorImpl<OpAsmParser::UnresolvedOperand>& operands) {
-  // 1. Parse the opening parenthesis
-  if (parser.parseLParen()) {
+  SmallVector<OpAsmParser::Argument> blockArgs;
+  SmallVector<Type> operandTypes;
+
+  if (parser.parseAssignmentList(blockArgs, operands)) {
     return failure();
   }
 
-  // Temporary storage for block arguments we are about to create
-  SmallVector<OpAsmParser::Argument> blockArgs;
-
-  // 2. Prepare to parse the list
-  if (failed(parser.parseOptionalRParen())) {
-    do {
-      OpAsmParser::Argument newArg;              // The "new" variable name
-      OpAsmParser::UnresolvedOperand oldOperand; // The "old" input variable
-
-      // Parse "%new"
-      if (parser.parseArgument(newArg)) {
-        return failure();
-      }
-
-      // Parse "="
-      if (parser.parseEqual()) {
-        return failure();
-      }
-
-      // Parse "%old"
-      if (parser.parseOperand(oldOperand)) {
-        return failure();
-      }
-      operands.push_back(oldOperand);
-
-      // Hard-code QubitType because the modifiers only alias qubits
-      newArg.type = QubitType::get(parser.getBuilder().getContext());
-      blockArgs.push_back(newArg);
-    } while (succeeded(parser.parseOptionalComma()));
-
-    if (parser.parseRParen()) {
-      return failure();
-    }
+  SmallVector<Value> resolvedOperands;
+  if (parser.resolveOperands(operands, operandTypes, parser.getNameLoc(),
+                             resolvedOperands)) {
+    return failure();
   }
 
-  // 4. Parse the Region
-  // We explicitly pass the blockArgs we just parsed so they become the entry
-  // block!
+  for (auto [blockArg, type] : llvm::zip(blockArgs, operandTypes)) {
+    blockArg.type = type;
+  }
+
   if (parser.parseRegion(region, blockArgs)) {
     return failure();
   }
@@ -192,6 +167,101 @@ inline void printTargetAliasing(OpAsmPrinter& printer, Region& region,
   printer << ") ";
 
   printer.printRegion(region, false);
+}
+
+[[nodiscard]]
+inline ParseResult parsePattern(OpAsmParser& parser, Attribute& pattern) {
+  // 1. Parse the opening parenthesis
+  if (parser.parseLParen()) {
+    return failure();
+  }
+  if (parser.parseAttribute(pattern)) {
+    return failure();
+  }
+  if (parser.parseRParen()) {
+    return failure();
+  }
+  return success();
+}
+
+inline void printPattern(OpAsmPrinter& printer, Attribute pattern) {
+  printer << "(";
+  printer.printAttribute(pattern);
+  printer << ")";
+}
+
+/**
+ * @brief Parse a pattern with associated targets.
+ *
+ * @details
+ * The ifLet op uses a variadic number of patterns matched with aliased target
+ * regions
+ *
+ * ```mlir
+ * qc.ifLet(%q0 : !qc.quantum<int32>) []
+ * pattern (21) targets(%a0 = %q1) {
+ *   qc.x %a0 : !qc.qubit
+ * }
+ * pattern (23) targets(%a0 = %q1, %a1 = %q2) {
+ *    qc.x %a0 : !qc.qubit
+ *   qc.h %a1 : !qc.qubit
+ * } : !qc.qubit, !qc.qubit
+ * ```
+ */
+static ParseResult parsePatternTargetAliasing(
+    OpAsmParser& parser, SmallVectorImpl<std::unique_ptr<Region>>& regions,
+    ArrayAttr patternsAttr,
+    SmallVectorImpl<SmallVector<OpAsmParser::UnresolvedOperand>>& operands) {
+  SmallVector<Attribute> patterns;
+
+  if (parser.parseKeyword("pattern")) {
+    return failure();
+  }
+  do {
+    patterns.emplace_back();
+    auto region = std::make_unique<Region>();
+    SmallVector<OpAsmParser::UnresolvedOperand> patternOperands;
+    if (utils::parsePattern(parser, patterns.back()) ||
+        parser.parseKeyword("targets") ||
+        utils::parseTargetAliasing(parser, *region, patternOperands)) {
+      return failure();
+    }
+    regions.emplace_back(std::move(region));
+    operands.emplace_back(std::move(patternOperands));
+  } while (llvm::succeeded(parser.parseKeyword("pattern")));
+
+  patternsAttr = ArrayAttr::get(parser.getContext(), patterns);
+  return success();
+}
+
+/**
+ * @brief Print a pattern with associated targets.
+ *
+ * @details
+ * The ifLet op uses a variadic number of patterns matched with aliased target
+ * regions
+ *
+ * ```mlir
+ * qc.ifLet(%q0 : !qc.quantum<int32>) []
+ * pattern (21) targets(%a0 = %q1) {
+ *   qc.x %a0 : !qc.qubit
+ * }
+ * pattern (23) targets(%a0 = %q1, %a1 = %q2) {
+ *    qc.x %a0 : !qc.qubit
+ *   qc.h %a1 : !qc.qubit
+ * } : !qc.qubit, !qc.qubit
+ * ```
+ */
+static void printPatternTargetAliasing(OpAsmPrinter& printer,
+                                       RegionRange regions, ArrayAttr patterns,
+                                       OperandRangeRange targetsIn) {
+  for (auto [region, targets, pattern] :
+       llvm::zip(regions, targetsIn, patterns)) {
+    printer << "pattern";
+    utils::printPattern(printer, pattern);
+    printer << "targets";
+    utils::printTargetAliasing(printer, *region, targets);
+  }
 }
 
 /**

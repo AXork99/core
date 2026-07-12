@@ -13,6 +13,10 @@
 #include "mlir/Dialect/QC/IR/QCDialect.h" // IWYU pragma: associated
 #include "mlir/Dialect/Utils/Utils.h"
 
+#include <llvm/ADT/SmallVector.h>
+#include <llvm/Support/LogicalResult.h>
+#include <mlir/IR/Attributes.h>
+#include <mlir/IR/BuiltinTypes.h>
 #include <mlir/IR/OpImplementation.h>
 #include <mlir/IR/Operation.h>
 #include <mlir/IR/OperationSupport.h>
@@ -24,6 +28,9 @@
 // IWYU pragma: begin_keep
 #include <llvm/ADT/TypeSwitch.h>
 #include <mlir/IR/DialectImplementation.h>
+
+#include <cstdint>
+#include <memory>
 // IWYU pragma: end_keep
 
 using namespace mlir;
@@ -32,12 +39,26 @@ using namespace mlir::qc;
 static ParseResult
 parseTargetAliasing(OpAsmParser& parser, Region& region,
                     SmallVectorImpl<OpAsmParser::UnresolvedOperand>& operands) {
-  return utils::parseTargetAliasing<QubitType>(parser, region, operands);
+  return utils::parseTargetAliasing(parser, region, operands);
 }
 
 static void printTargetAliasing(OpAsmPrinter& printer, Operation* /*op*/,
                                 Region& region, OperandRange targetsIn) {
   utils::printTargetAliasing(printer, region, targetsIn);
+}
+
+static ParseResult parsePatternTargetAliasing(
+    OpAsmParser& parser, SmallVectorImpl<std::unique_ptr<Region>>& regions,
+    ArrayAttr patternsAttr,
+    SmallVectorImpl<SmallVector<OpAsmParser::UnresolvedOperand>>& operands) {
+  return utils::parsePatternTargetAliasing(parser, regions, patternsAttr,
+                                           operands);
+}
+
+static void printPatternTargetAliasing(OpAsmPrinter& printer, Operation* /*op*/,
+                                       RegionRange regions, ArrayAttr patterns,
+                                       OperandRangeRange targetsIn) {
+  utils::printPatternTargetAliasing(printer, regions, patterns, targetsIn);
 }
 
 //===----------------------------------------------------------------------===//

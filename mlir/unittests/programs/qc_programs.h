@@ -912,4 +912,8 @@ void nestedForLoopCtrlOpWithSeparateQubit(QCProgramBuilder& b);
 /// nested ctrl operation where the qubit is extracted from the register.
 void nestedForLoopCtrlOpWithExtractedQubit(QCProgramBuilder& b);
 
+// ===== MY CONTRIBUTION STARTS HERE ======
+
+void ifLet(QCProgramBuilder& b);
+
 } // namespace mlir::qc

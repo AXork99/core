@@ -9,6 +9,7 @@
 file(GLOB_RECURSE MODIFIERS "${CMAKE_CURRENT_SOURCE_DIR}/Modifiers/*.cpp")
 file(GLOB_RECURSE OPERATIONS "${CMAKE_CURRENT_SOURCE_DIR}/Operations/*.cpp")
 file(GLOB_RECURSE QUBIT_MANAGEMENT "${CMAKE_CURRENT_SOURCE_DIR}/QubitManagement/*.cpp")
+file(GLOB_RECURSE TYPES "${CMAKE_CURRENT_SOURCE_DIR}/Types/*.cpp")
 
 add_mlir_dialect_library(
   MLIRQCDialect
@@ -16,6 +17,7 @@ add_mlir_dialect_library(
   ${MODIFIERS}
   ${OPERATIONS}
   ${QUBIT_MANAGEMENT}
+  ${TYPES}
   ADDITIONAL_HEADER_DIRS
   ${PROJECT_SOURCE_DIR}/mlir/include/mlir/Dialect/QC
   DEPENDS

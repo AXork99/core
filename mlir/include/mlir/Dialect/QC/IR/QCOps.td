@@ -1027,4 +1027,84 @@ def InvOp : QCOp<"inv",
   let hasVerifier = 1;
 }
 
+// ===== MY CONTRIBUTION STARTS HERE ======
+
+def IfLetOp
+    : QCOp<"ifLet", [UnitaryOpInterface, RecursiveMemoryEffects,
+                     SingleBlockImplicitTerminator<"::mlir::qc::YieldOp">,
+                     IsolatedFromAbove]> {
+  let summary = [{
+
+    !!WORK IN PROGRESS!!
+
+    Pattern-match on one or more control registers, each interpreted as a
+    given type. No classical control flow executes: all case regions execute
+    in sequence, each carving out and acting on the subspace matched by its
+    pattern out of what remains after preceding cases. Patterns therefore need
+    not be disjoint as written -- each applies to the complement of all earlier
+    patterns -- and need not be exhaustive; unmatched space is either handled by
+    an explicit default case `(...)` or left implicitly unchanged.
+
+    An optional basis change is applied to the control registers before
+    matching and undone afterward, identity (computational basis) by default.
+
+    Each case declares, in its region's entry block, exactly the target
+    registers it operates on -- not necessarily all of `$targets` -- via an
+    explicit `%blockArg = %outerValue` capture list; the block argument
+    aliases the same underlying memref. Operations inside a case region must
+    be unitary; a case with no captured targets may only contain GlobalPhase
+    operations as every region is IsolatedFromAbove.
+
+    CURRENTLY IMPLEMENTED:
+
+    -- Only single control registers, always interpreted as i32.
+
+    -- No basis change op, only standard basis.
+
+    -- All patterns are integer arrays, no complex patterns or catch-all default
+
+  }];
+
+  let arguments = (ins Arg<QuantumElement, "control register">:$controlReg,
+      Arg<VariadicOfVariadic<QuantumElement, "targetSegmentSizes">,
+          "target registers for each pattern match">:$targetRegs,
+      DenseI32ArrayAttr:$targetSegmentSizes,
+      Arg<TypedArrayAttrBase<
+          I32Attr, "patterns matched against control input">>:$patterns);
+
+  let regions = (region VariadicRegion<SizedRegion<1>>:$regions);
+
+  let assemblyFormat = [{
+      `(` $controlReg `:` type($controlReg) `)` ` ` `[` `]`
+      custom<PatternTargetAliasing>(
+          $regions, $patterns, $targetRegs)
+      attr-dict `:` `{` type($targetRegs) `}`
+    }];
+
+  let extraClassDeclaration = [{
+        size_t getNumBodyUnitaries();
+        [[nodiscard]] UnitaryOpInterface getBodyUnitary(size_t i);
+        size_t getNumQubits() { return getNumTargets() + getNumControls(); }
+        size_t getNumTargets() { return getTargets().size(); }
+        size_t getNumControls() { return getControls().size(); }
+        OperandRange getQubits() { return getOperands(); } // Temporary fix (may need to erase method)
+        OperandRange getControls() { return getOperands().slice(0, 1); } // Temporary fix (will extend to multiple controls)
+        OperandRange getTargets() { return getTargetRegs().join(); }
+        Value getQubit(size_t i) { return getQubits()[i]; } // (this should also likely be erased)
+        Value getTarget(size_t i) { return getTargets()[i]; }
+        Value getControl(size_t i) { return getControls()[i]; }
+        size_t getNumParams() { return 0; }
+        Value getParameter(size_t i) { llvm::reportFatalUsageError("IfLet does not have parameters"); }
+        OperandRange getParameters() { return {nullptr, 0}; }
+        static StringRef getBaseSymbol() { return "ifLet"; }
+    }];
+
+  let builders = [OpBuilder<(ins "Value":$controlReg,
+      "ArrayRef<ValueRange>":$targetRegs, "ArrayAttr":$patterns,
+      "ArrayRef<function_ref<void(ValueRange)>>":$bodies)>];
+
+  let hasCanonicalizer = 1;
+  let hasVerifier = 1;
+}
+
 #endif // MLIR_DIALECT_QC_IR_QCOPS_TD

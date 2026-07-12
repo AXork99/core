@@ -27,4 +27,26 @@ def QubitType : QCType<"Qubit", "qubit", [MemRefElementTypeInterface]> {
   }];
 }
 
+// ===== MY CONTRIBUTION STARTS HERE ======
+
+def QuantumType : QCType<"Quantum", "quantum", [MemRefElementTypeInterface]> {
+  let summary = "A qubit, optionally interpreted as an encoded classical type";
+  let description = [{
+    `!qc.quantum<T>` denotes a *register* of qubits collectively interpreted
+    as classical type `T` (e.g. `!qc.quantum<i32>` is a 32-qubit register).
+    This form decomposes into many bare `!qc.QubitType` values during lowering.
+  }];
+
+  let parameters = (ins "Type":$elementType);
+  let assemblyFormat = "`<` $elementType `>`";
+  let genVerifyDecl = 1;
+
+  let extraClassDeclaration = [{
+    size_t getNumQubits() const;
+  }];
+}
+
+def QuantumElement
+    : AnyTypeOf<[QubitType, QuantumType], "single qubit or qubit register">;
+
 #endif // MLIR_DIALECT_QC_IR_QCTYPES_TD
