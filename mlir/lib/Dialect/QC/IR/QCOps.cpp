@@ -21,6 +21,7 @@
 #include <mlir/IR/Operation.h>
 #include <mlir/IR/OperationSupport.h>
 #include <mlir/IR/Region.h>
+#include <mlir/IR/TypeRange.h>
 #include <mlir/IR/ValueRange.h>
 #include <mlir/Support/LLVM.h>
 
@@ -39,7 +40,7 @@ using namespace mlir::qc;
 static ParseResult
 parseTargetAliasing(OpAsmParser& parser, Region& region,
                     SmallVectorImpl<OpAsmParser::UnresolvedOperand>& operands) {
-  return utils::parseTargetAliasing(parser, region, operands);
+  return utils::parseTargetAliasing<QubitType>(parser, region, operands);
 }
 
 static void printTargetAliasing(OpAsmPrinter& printer, Operation* /*op*/,
@@ -49,16 +50,19 @@ static void printTargetAliasing(OpAsmPrinter& printer, Operation* /*op*/,
 
 static ParseResult parsePatternTargetAliasing(
     OpAsmParser& parser, SmallVectorImpl<std::unique_ptr<Region>>& regions,
-    ArrayAttr patternsAttr,
-    SmallVectorImpl<SmallVector<OpAsmParser::UnresolvedOperand>>& operands) {
-  return utils::parsePatternTargetAliasing(parser, regions, patternsAttr,
-                                           operands);
+    ArrayAttr& patternsAttr,
+    SmallVectorImpl<SmallVector<OpAsmParser::UnresolvedOperand>>& operands,
+    SmallVectorImpl<SmallVector<Type>>& operandTypes) {
+  return utils::parsePatternTargetAliasing<QubitType>(
+      parser, regions, patternsAttr, operands, operandTypes);
 }
 
 static void printPatternTargetAliasing(OpAsmPrinter& printer, Operation* /*op*/,
                                        RegionRange regions, ArrayAttr patterns,
-                                       OperandRangeRange targetsIn) {
-  utils::printPatternTargetAliasing(printer, regions, patterns, targetsIn);
+                                       OperandRangeRange targetsIn,
+                                       TypeRangeRange targetTypes) {
+  utils::printPatternTargetAliasing(printer, regions, patterns, targetsIn,
+                                    targetTypes);
 }
 
 //===----------------------------------------------------------------------===//

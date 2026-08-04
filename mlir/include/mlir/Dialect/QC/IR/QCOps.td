@@ -19,6 +19,13 @@ include "mlir/IR/RegionKindInterface.td"
 include "mlir/Interfaces/InferTypeOpInterface.td"
 include "mlir/Interfaces/SideEffectInterfaces.td"
 
+include "mlir/Interfaces/CastInterfaces.td"
+include "mlir/Interfaces/ControlFlowInterfaces.td"
+include "mlir/Interfaces/InferIntRangeInterface.td"
+include "mlir/Interfaces/VectorInterfaces.td"
+include "mlir/Interfaces/FunctionInterfaces.td"
+include "mlir/IR/BuiltinAttributeInterfaces.td"
+
 //===----------------------------------------------------------------------===//
 // Base Operation Classes
 //===----------------------------------------------------------------------===//
@@ -42,13 +49,18 @@ def AllocOp : QCOp<"alloc", [MemoryEffects<[MemAlloc]>]> {
     ```
   }];
 
-  let results = (outs QubitType:$result);
+  let results = (outs QuantumElement:$result);
   let assemblyFormat = [{
     attr-dict `:` type($result)
   }];
 
+  let skipDefaultBuilders = 1;
+
   let builders = [OpBuilder<(ins), [{
-            build($_builder, $_state, QubitType::get($_builder.getContext()));
+            $_state.addTypes(QubitType::get($_builder.getContext()));
+        }]>,
+                  OpBuilder<(ins "Type":$type), [{
+            $_state.addTypes(QuantumType::get($_builder.getContext(), type));
         }]>];
 }
 
@@ -63,7 +75,7 @@ def DeallocOp : QCOp<"dealloc", [MemoryEffects<[MemFree]>]> {
         ```
     }];
 
-  let arguments = (ins QubitType:$qubit);
+  let arguments = (ins QuantumElement:$qubit);
   let assemblyFormat = "$qubit attr-dict `:` type($qubit)";
 
   let hasCanonicalizer = 1;
@@ -289,8 +301,8 @@ def HOp : QCOp<"h", traits = [UnitaryOpInterface, OneTargetZeroParameter]> {
         ```
     }];
 
-  let arguments =
-      (ins Arg<QubitType, "the target qubit", [MemRead, MemWrite]>:$qubit_in);
+  let arguments = (ins Arg<QuantumElement,
+                           "the target qubit", [MemRead, MemWrite]>:$qubit_in);
   let assemblyFormat = "$qubit_in attr-dict `:` type($qubit_in)";
 
   let extraClassDeclaration = [{
@@ -1034,6 +1046,9 @@ def IfLetOp
                      SingleBlockImplicitTerminator<"::mlir::qc::YieldOp">,
                      IsolatedFromAbove]> {
   let summary = [{
+    Entangles the control variable with the target variables
+  }];
+  let description = [{
 
     !!WORK IN PROGRESS!!
 
@@ -1065,20 +1080,24 @@ def IfLetOp
 
   }];
 
-  let arguments = (ins Arg<QuantumElement, "control register">:$controlReg,
+  let arguments = (ins Arg<QuantumElement,
+                           "control register", [MemRead, MemWrite]>:$controlReg,
       Arg<VariadicOfVariadic<QuantumElement, "targetSegmentSizes">,
-          "target registers for each pattern match">:$targetRegs,
+          "target registers for each pattern match",
+          [MemRead, MemWrite]>:$targetRegs,
       DenseI32ArrayAttr:$targetSegmentSizes,
       Arg<TypedArrayAttrBase<
-          I32Attr, "patterns matched against control input">>:$patterns);
+          I32Attr, "patterns matched against control input">>:$patterns,
+      Arg<OptionalAttr<FlatSymbolRefAttr>,
+          "symbol representing base defining kernel">:$basis);
 
   let regions = (region VariadicRegion<SizedRegion<1>>:$regions);
 
   let assemblyFormat = [{
-      `(` $controlReg `:` type($controlReg) `)` ` ` `[` `]`
+      `(` $controlReg `:` type($controlReg) `)` ` ` `[` ($basis^)? `]`
       custom<PatternTargetAliasing>(
-          $regions, $patterns, $targetRegs)
-      attr-dict `:` `{` type($targetRegs) `}`
+          $regions, $patterns, $targetRegs, type($targetRegs))
+      attr-dict
     }];
 
   let extraClassDeclaration = [{
@@ -1101,10 +1120,81 @@ def IfLetOp
 
   let builders = [OpBuilder<(ins "Value":$controlReg,
       "ArrayRef<ValueRange>":$targetRegs, "ArrayAttr":$patterns,
-      "ArrayRef<function_ref<void(ValueRange)>>":$bodies)>];
+      "ArrayRef<function_ref<void(ValueRange)>>":$bodies,
+      "std::optional<FlatSymbolRefAttr>":$basis)>];
 
   let hasCanonicalizer = 1;
   let hasVerifier = 1;
+}
+
+def KernelOp
+    : QCOp<"kernel", [IsolatedFromAbove, Symbol,
+                      SingleBlockImplicitTerminator<"mlir::qc::YieldOp">]> {
+  let summary = "An operation with a name containing a single unitary block";
+  let description = [{
+    Operations within the kernel cannot implicitly capture values defined
+    outside of the kernel, i.e. kernels are `IsolatedFromAbove`.
+    All arguments are passed by reference and must be a QuantumElement.
+    Returned values are newly allocated registers. // unimplemented
+    It should mainly be used in conjunction with IfLetOp.
+
+    // Add extern decls, ancilla allocation/uncomp, classical params, CallOp etc...
+
+    Example:
+
+    ```mlir
+    qc.kernel @foo(%x: !qc.qubit) {
+      qc.h %x : !qc.qubit
+      qc.h %h : !qc.qubit
+    }
+    ```
+  }];
+
+  let arguments = (ins SymbolNameAttr:$sym_name,
+      TypeAttrOf<FunctionType>:$function_type
+      //  OptionalAttr<StrAttr>:$sym_visibility,
+      //  OptionalAttr<DictArrayAttr>:$arg_attrs
+      //  OptionalAttr<DictArrayAttr>:$res_attrs
+      //  UnitAttr:$no_inline
+  );
+  let regions = (region SizedRegion<1>:$body);
+
+  let builders = [OpBuilder<(ins "StringRef":$name, "FunctionType":$type,
+      // CArg<"ArrayRef<NamedAttribute>", "{}">:$attrs,
+      "function_ref<void(ValueRange)>":$body)>];
+
+  // let extraClassDeclaration = [{
+
+  //   //===------------------------------------------------------------------===//
+  //   // FunctionOpInterface Methods
+  //   //===------------------------------------------------------------------===//
+
+  //   /// Returns the region on the current operation that is callable. This
+  //   may
+  //   /// return null in the case of an external callable object, e.g. an
+  //   external
+  //   /// function.
+  //   ::mlir::Region *getCallableRegion() { return isExternal() ? nullptr :
+  //   &getBody(); }
+
+  //   /// Returns the argument types of this function.
+  //   ArrayRef<Type> getArgumentTypes() { return getFunctionType().getInputs();
+  //   }
+
+  //   /// Returns the result types of this function.
+  //   ArrayRef<Type> getResultTypes() { return getFunctionType().getResults();
+  //   }
+
+  //   //===------------------------------------------------------------------===//
+  //   // SymbolOpInterface Methods
+  //   //===------------------------------------------------------------------===//
+
+  //   bool isDeclaration() { return isExternal(); }
+  // }];
+
+  // let assemblyFormat = "$name`(`  `)`"
+
+  // let hasCustomAssemblyFormat = 1;
 }
 
 #endif // MLIR_DIALECT_QC_IR_QCOPS_TD

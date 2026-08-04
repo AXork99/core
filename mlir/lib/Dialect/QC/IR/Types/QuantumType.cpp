@@ -27,7 +27,7 @@ LogicalResult QuantumType::verify(function_ref<InFlightDiagnostic()> emitError,
   // This should be changed in the future
   if (!llvm::isa<IntegerType>(elementType)) {
     return emitError() << "UNIMPLEMENTED: Only currently supported quantum "
-                          "type is int32! (got "
+                          "type is int! (got "
                        << elementType << ")";
   }
   return success();

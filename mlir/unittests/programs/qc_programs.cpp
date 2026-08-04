@@ -11,7 +11,19 @@
 #include "qc_programs.h"
 
 #include "mlir/Dialect/QC/Builder/QCProgramBuilder.h"
+#include "mlir/Dialect/QC/IR/QCDialect.h"
+#include "mlir/Dialect/QC/IR/QCOps.h"
 
+#include <llvm/ADT/StringRef.h>
+#include <llvm/Support/raw_ostream.h>
+#include <mlir/Dialect/Arith/IR/Arith.h>
+#include <mlir/IR/BuiltinAttributeInterfaces.h>
+#include <mlir/IR/BuiltinAttributes.h>
+#include <mlir/IR/BuiltinOps.h>
+#include <mlir/IR/BuiltinTypes.h>
+#include <mlir/IR/ValueRange.h>
+
+#include <cstdint>
 #include <numbers>
 
 namespace mlir::qc {
@@ -1619,6 +1631,53 @@ void nestedForLoopCtrlOpWithExtractedQubit(QCProgramBuilder& b) {
 
 // ===== MY CONTRIBUTION STARTS HERE ======
 
-void ifLet(QCProgramBuilder& b) {}
+void ifLet(QCProgramBuilder& b) {
+  auto module =
+      b.getInsertionBlock()->getParentOp()->getParentOfType<ModuleOp>();
+  StringAttr base;
+  {
+    const OpBuilder::InsertionGuard guard(b);
+    b.setInsertionPointToStart(module.getBody());
+    base =
+        KernelOp::create(
+            b, "H",
+            FunctionType::get(
+                b.getContext(),
+                {QuantumType::get(b.getContext(), b.getIntegerType(32))}, {}),
+            [&](ValueRange tgt) { b.h(tgt[0]); })
+            .getSymNameAttr();
+  }
+
+  auto controlReg = b.alloc(b.getIntegerType(32));
+  auto tgt1 = b.allocQubit();
+  auto tgt2 = b.allocQubit();
+
+  // controlReg.setType(
+  //     QuantumType::get(b.getContext(), IntegerType::get(b.getContext(),
+  //     32)));
+
+  SmallVector<ValueRange, 4> targetRegs;
+  SmallVector<Attribute, 4> patterns;
+  SmallVector<function_ref<void(ValueRange)>> bodies;
+
+  auto basis = FlatSymbolRefAttr::get(base);
+
+  b.iflet(controlReg, basis)
+      .pattern(0, {tgt1, tgt2},
+               [&](ValueRange targets) {
+                 b.x(targets[0]);
+                 b.y(targets[1]);
+                 b.h(targets[0]);
+                 b.h(targets[1]);
+                 b.gphase(0.0);
+               })
+      .pattern(1, {tgt1},
+               [&](ValueRange targets) {
+                 b.x(targets[0]);
+                 b.x(targets[0]);
+                 b.gphase(3.0);
+               })
+      .finalize();
+}
 
 } // namespace mlir::qc

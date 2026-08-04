@@ -10,6 +10,9 @@
 
 #pragma once
 
+#include "mlir/Dialect/QC/IR/QCDialect.h"
+#include "mlir/Dialect/QC/IR/QCInterfaces.h"
+
 #include <mlir/Support/LLVM.h>
 
 #include <cstddef>

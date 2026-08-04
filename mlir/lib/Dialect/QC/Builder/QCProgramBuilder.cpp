@@ -14,13 +14,16 @@
 #include "mlir/Dialect/QC/IR/QCOps.h"
 #include "mlir/Dialect/Utils/Utils.h"
 
+#include <llvm/ADT/SmallVector.h>
 #include <llvm/Support/ErrorHandling.h>
 #include <llvm/Support/FormatVariadic.h>
 #include <mlir/Dialect/Arith/IR/Arith.h>
 #include <mlir/Dialect/Func/IR/FuncOps.h>
 #include <mlir/Dialect/MemRef/IR/MemRef.h>
 #include <mlir/Dialect/SCF/IR/SCF.h>
+#include <mlir/IR/Attributes.h>
 #include <mlir/IR/Builders.h>
+#include <mlir/IR/BuiltinAttributes.h>
 #include <mlir/IR/BuiltinOps.h>
 #include <mlir/IR/Location.h>
 #include <mlir/IR/MLIRContext.h>
@@ -32,6 +35,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <variant>
@@ -482,6 +486,20 @@ QCProgramBuilder::inv(ValueRange qubits,
   checkFinalized();
   InvOp::create(*this, qubits, body);
   return *this;
+}
+
+// NOLINTNEXTLINE (readability-make-member-function-const)
+QCProgramBuilder& QCProgramBuilder::Iflet::finalize() {
+  parent->checkFinalized();
+  IfLetOp::create(*parent, controlReg, targetRegs,
+                  ArrayAttr::get(parent->context, patterns), bodies, basis);
+  return *parent;
+}
+
+QCProgramBuilder::Iflet
+QCProgramBuilder::iflet(Value controlReg,
+                        std::optional<FlatSymbolRefAttr> basis) {
+  return QCProgramBuilder::Iflet(controlReg, this, basis);
 }
 
 //===----------------------------------------------------------------------===//

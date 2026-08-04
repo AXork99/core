@@ -30,7 +30,7 @@ def QubitType : QCType<"Qubit", "qubit", [MemRefElementTypeInterface]> {
 // ===== MY CONTRIBUTION STARTS HERE ======
 
 def QuantumType : QCType<"Quantum", "quantum", [MemRefElementTypeInterface]> {
-  let summary = "A qubit, optionally interpreted as an encoded classical type";
+  let summary = "A qubit register interpreted as an encoded classical type";
   let description = [{
     `!qc.quantum<T>` denotes a *register* of qubits collectively interpreted
     as classical type `T` (e.g. `!qc.quantum<i32>` is a 32-qubit register).

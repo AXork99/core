@@ -10,12 +10,22 @@
 
 #pragma once
 
+#include "mlir/Dialect/QC/IR/QCOps.h"
+
+#include <llvm/ADT/ArrayRef.h>
+#include <llvm/ADT/SmallVector.h>
+#include <llvm/ADT/StringRef.h>
 #include <mlir/IR/Builders.h>
+#include <mlir/IR/BuiltinAttributes.h>
+#include <mlir/IR/BuiltinTypes.h>
 #include <mlir/IR/OwningOpRef.h>
 #include <mlir/IR/Value.h>
 #include <mlir/Support/LLVM.h>
 
+#include <concepts>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <variant>
 
@@ -152,6 +162,25 @@ public:
    * ```
    */
   Value allocQubit();
+
+  /**
+   * @brief Allocate a register of type T initialized to |0⟩
+   * @return A quantum variable reference
+   *
+   * @par Example:
+   * ```c++
+   * auto q = builder.alloc(q.getIntegerType(32));
+   * ```
+   * ```mlir
+   * %q = qc.alloc : !qc.quantum<i32>
+   * ```
+   */
+  template <typename T>
+    requires std::derived_from<T, Type>
+  Value alloc(T type) {
+    checkFinalized();
+    return qc::AllocOp::create(*this, type).getResult();
+  }
 
   /**
    * @brief Get a static qubit by index
@@ -921,6 +950,51 @@ public:
    */
   QCProgramBuilder& ctrl(ValueRange controls, ValueRange targets,
                          const function_ref<void(ValueRange)>& body);
+
+  struct Iflet {
+    Value controlReg;
+    QCProgramBuilder* parent;
+    std::optional<FlatSymbolRefAttr> basis = std::nullopt;
+    SmallVector<ValueRange, 4> targetRegs;
+    SmallVector<Attribute, 4> patterns;
+    SmallVector<function_ref<void(ValueRange)>> bodies;
+
+    template <typename Pattern = int32_t>
+    Iflet& pattern(Pattern pattern, ValueRange targets,
+                   function_ref<void(ValueRange)> body) {
+      this->targetRegs.push_back(targets);
+      this->bodies.push_back(body);
+
+      this->patterns.push_back(IntegerAttr::get(
+          IntegerType::get(parent->getContext(), sizeof(Pattern) * 8),
+          pattern));
+
+      return *this;
+    }
+
+    QCProgramBuilder& finalize();
+  };
+
+  /**
+   * @brief Create an iflet construct
+   *
+   * @param control Control register
+   * @return Reference to this builder for method chaining
+   *
+   * @par Example:
+   * ```c++
+   * builder.ctrl(q0, q1, [&](ValueRange targets) {
+   *   builder.x(targets[0]);
+   * });
+   * ```
+   * ```mlir
+   * qc.ctrl(%q0) targets(%a0 = %q1) {
+   *   qc.x %a0 : !qc.qubit
+   * } : !qc.qubit
+   * ```
+   */
+  Iflet iflet(Value controlReg,
+              std::optional<FlatSymbolRefAttr> basis = std::nullopt);
 
   /**
    * @brief Apply an inverse (i.e., adjoint) operation.

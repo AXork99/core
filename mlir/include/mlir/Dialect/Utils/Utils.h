@@ -11,14 +11,18 @@
 #pragma once
 
 #include <llvm/ADT/STLExtras.h>
+#include <llvm/ADT/SmallVector.h>
+#include <llvm/ADT/iterator_range.h>
 #include <llvm/Support/ErrorHandling.h>
 #include <llvm/Support/LogicalResult.h>
 #include <mlir/Dialect/Arith/IR/Arith.h>
 #include <mlir/IR/Block.h>
 #include <mlir/IR/Builders.h>
+#include <mlir/IR/BuiltinTypes.h>
 #include <mlir/IR/Location.h>
 #include <mlir/IR/OpImplementation.h>
 #include <mlir/IR/PatternMatch.h>
+#include <mlir/IR/TypeRange.h>
 #include <mlir/IR/Value.h>
 
 #include <cassert>
@@ -102,24 +106,29 @@ template <typename T>
  * } : !qc.qubit
  * ```
  */
-[[nodiscard]]
-inline ParseResult
+template <typename QubitType>
+ParseResult
 parseTargetAliasing(OpAsmParser& parser, Region& region,
-                    SmallVectorImpl<OpAsmParser::UnresolvedOperand>& operands) {
-  SmallVector<OpAsmParser::Argument> blockArgs;
-  SmallVector<Type> operandTypes;
+                    SmallVectorImpl<OpAsmParser::UnresolvedOperand>& operands,
+                    SmallVectorImpl<Type>* operandTypes = nullptr) {
 
+  SmallVector<OpAsmParser::Argument> blockArgs;
   if (parser.parseAssignmentList(blockArgs, operands)) {
     return failure();
   }
 
-  SmallVector<Value> resolvedOperands;
-  if (parser.resolveOperands(operands, operandTypes, parser.getNameLoc(),
-                             resolvedOperands)) {
-    return failure();
+  SmallVector<Type> defaultOperandTypes(operands.size(),
+                                        QubitType::get(parser.getContext()));
+
+  if (operandTypes && operands.size()) {
+    if (parser.parseColonTypeList(*operandTypes)) {
+      return failure();
+    }
+  } else {
+    operandTypes = &defaultOperandTypes;
   }
 
-  for (auto [blockArg, type] : llvm::zip(blockArgs, operandTypes)) {
+  for (auto [blockArg, type] : llvm::zip(blockArgs, *operandTypes)) {
     blockArg.type = type;
   }
 
@@ -146,7 +155,7 @@ parseTargetAliasing(OpAsmParser& parser, Region& region,
  * ```
  */
 inline void printTargetAliasing(OpAsmPrinter& printer, Region& region,
-                                OperandRange targetsIn) {
+                                OperandRange targetsIn, TypeRange types = {}) {
   printer << "(";
   if (region.empty()) {
     printer << ") ";
@@ -166,6 +175,10 @@ inline void printTargetAliasing(OpAsmPrinter& printer, Region& region,
   }
   printer << ") ";
 
+  if (!types.empty()) {
+    printer << ": " << types << " ";
+  }
+
   printer.printRegion(region, false);
 }
 
@@ -175,7 +188,8 @@ inline ParseResult parsePattern(OpAsmParser& parser, Attribute& pattern) {
   if (parser.parseLParen()) {
     return failure();
   }
-  if (parser.parseAttribute(pattern)) {
+  if (parser.parseAttribute(pattern,
+                            IntegerType::get(parser.getContext(), 32))) {
     return failure();
   }
   if (parser.parseRParen()) {
@@ -186,7 +200,7 @@ inline ParseResult parsePattern(OpAsmParser& parser, Attribute& pattern) {
 
 inline void printPattern(OpAsmPrinter& printer, Attribute pattern) {
   printer << "(";
-  printer.printAttribute(pattern);
+  printer.printAttributeWithoutType(pattern);
   printer << ")";
 }
 
@@ -208,10 +222,12 @@ inline void printPattern(OpAsmPrinter& printer, Attribute pattern) {
  * } : !qc.qubit, !qc.qubit
  * ```
  */
-static ParseResult parsePatternTargetAliasing(
+template <typename QubitType>
+ParseResult parsePatternTargetAliasing(
     OpAsmParser& parser, SmallVectorImpl<std::unique_ptr<Region>>& regions,
-    ArrayAttr patternsAttr,
-    SmallVectorImpl<SmallVector<OpAsmParser::UnresolvedOperand>>& operands) {
+    ArrayAttr& patternsAttr,
+    SmallVectorImpl<SmallVector<OpAsmParser::UnresolvedOperand>>& operands,
+    SmallVectorImpl<SmallVector<Type>>& operandTypes) {
   SmallVector<Attribute> patterns;
 
   if (parser.parseKeyword("pattern")) {
@@ -221,16 +237,20 @@ static ParseResult parsePatternTargetAliasing(
     patterns.emplace_back();
     auto region = std::make_unique<Region>();
     SmallVector<OpAsmParser::UnresolvedOperand> patternOperands;
-    if (utils::parsePattern(parser, patterns.back()) ||
+    SmallVector<Type> patternOperandTypes;
+    if (utils::parsePattern(parser, patterns.back()) || parser.parseArrow() ||
         parser.parseKeyword("targets") ||
-        utils::parseTargetAliasing(parser, *region, patternOperands)) {
+        utils::parseTargetAliasing<QubitType>(parser, *region, patternOperands,
+                                              &patternOperandTypes)) {
       return failure();
     }
     regions.emplace_back(std::move(region));
     operands.emplace_back(std::move(patternOperands));
-  } while (llvm::succeeded(parser.parseKeyword("pattern")));
+    operandTypes.emplace_back(std::move(patternOperandTypes));
+  } while (llvm::succeeded(parser.parseOptionalKeyword("pattern")));
 
   patternsAttr = ArrayAttr::get(parser.getContext(), patterns);
+
   return success();
 }
 
@@ -254,13 +274,15 @@ static ParseResult parsePatternTargetAliasing(
  */
 static void printPatternTargetAliasing(OpAsmPrinter& printer,
                                        RegionRange regions, ArrayAttr patterns,
-                                       OperandRangeRange targetsIn) {
-  for (auto [region, targets, pattern] :
-       llvm::zip(regions, targetsIn, patterns)) {
+                                       OperandRangeRange targetsIn,
+                                       TypeRangeRange& targetTypes) {
+  for (auto [region, targets, pattern, types] :
+       llvm::zip(regions, targetsIn, patterns, targetTypes)) {
+    printer.printNewline();
     printer << "pattern";
     utils::printPattern(printer, pattern);
-    printer << "targets";
-    utils::printTargetAliasing(printer, *region, targets);
+    printer << " -> targets";
+    utils::printTargetAliasing(printer, *region, targets, types);
   }
 }
 
