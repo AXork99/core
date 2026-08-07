@@ -12,7 +12,9 @@
 
 #include <llvm/ADT/TypeSwitch.h>
 #include <llvm/IR/DerivedTypes.h>
+#include <llvm/Support/Casting.h>
 #include <llvm/Support/LogicalResult.h>
+#include <llvm/Support/raw_ostream.h>
 #include <mlir/IR/BuiltinTypes.h>
 
 #include <cstddef>
@@ -21,8 +23,14 @@ namespace mlir::qc {
 
 LogicalResult QuantumType::verify(function_ref<InFlightDiagnostic()> emitError,
                                   Type elementType) {
-  if (llvm::isa<QuantumType, QubitType>(elementType)) {
-    return emitError() << "Quantum type cannot wrap a quantum type!";
+  if (llvm::isa<QuantumType>(elementType)) {
+    return emitError()
+           << "Quantum type cannot wrap a quantum "
+           << llvm::dyn_cast<QuantumType>(elementType).getElementType()
+           << " type!";
+  }
+  if (llvm::isa<QubitType>(elementType)) {
+    return emitError() << "Quantum type cannot wrap a qubit type!";
   }
   // This should be changed in the future
   if (!llvm::isa<IntegerType>(elementType)) {

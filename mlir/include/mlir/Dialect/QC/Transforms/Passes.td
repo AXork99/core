@@ -22,4 +22,13 @@ def ShrinkQubitRegistersPass
   }];
 }
 
+def DissolveIfLetPass : Pass<"dissolve-iflet-pass", "mlir::ModuleOp"> {
+  let dependentDialects = ["mlir::qc::QCDialect", "mlir::arith::ArithDialect",
+                           "mlir::memref::MemRefDialect"];
+  let summary = "Dissolve qc::ifLetOp into collection of qc::CtrlOps.";
+  let description = [{
+    Each pattern is binary-embedded into the control qubits of the corresponding controlled region. 1's become regular and 0's become negative controls.
+  }];
+}
+
 #endif // MLIR_DIALECT_QC_TRANSFORMS_PASSES_TD

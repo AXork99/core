@@ -16,12 +16,14 @@
 #include "qc_programs.h"
 
 #include <gtest/gtest.h>
+#include <llvm/Support/raw_ostream.h>
 #include <mlir/Dialect/Arith/IR/Arith.h>
 #include <mlir/Dialect/Func/IR/FuncOps.h>
 #include <mlir/Dialect/MemRef/IR/MemRef.h>
 #include <mlir/IR/DialectRegistry.h>
 #include <mlir/IR/MLIRContext.h>
 #include <mlir/IR/Verifier.h>
+#include <mlir/Parser/Parser.h>
 
 #include <iosfwd>
 #include <memory>
@@ -74,6 +76,9 @@ TEST_P(QCTest, ProgramEquivalence) {
   mqt::test::DeferredPrinter printer;
 
   auto program = QCProgramBuilder::build(context.get(), programBuilder.fn);
+
+  // program->dump();
+
   ASSERT_TRUE(program);
   printer.record(program.get(), "Original QC IR" + name);
   EXPECT_TRUE(verify(*program).succeeded());
@@ -81,6 +86,14 @@ TEST_P(QCTest, ProgramEquivalence) {
   EXPECT_TRUE(runQCCleanupPipeline(program.get()).succeeded());
   printer.record(program.get(), "Canonicalized QC IR" + name);
   EXPECT_TRUE(verify(*program).succeeded());
+
+  // llvm::errs() << "ROUND TRIPPED:\n";
+
+  // llvm::SmallString<4096> irString;
+  // llvm::raw_svector_ostream irStream(irString);
+  // program->print(irStream);
+  // auto asdf = mlir::parseSourceString<mlir::ModuleOp>(irString,
+  // context.get()); asdf->dump();
 
   auto reference = QCProgramBuilder::build(context.get(), referenceBuilder.fn);
   ASSERT_TRUE(reference);
@@ -149,6 +162,14 @@ INSTANTIATE_TEST_SUITE_P(
                     QCTestCase{"InvControlSandwich",
                                MQT_NAMED_BUILDER(invCtrlSandwich),
                                MQT_NAMED_BUILDER(singleControlledRxx)}));
+/// @}
+
+/// \name QC/Modifiers/IfLetOp.cpp
+/// @{
+INSTANTIATE_TEST_SUITE_P(QCIfLetOpTest, QCTest,
+                         testing::Values(QCTestCase{"SingleQubitIfLet",
+                                                    MQT_NAMED_BUILDER(ifLet),
+                                                    MQT_NAMED_BUILDER(ifLet)}));
 /// @}
 
 /// \name QC/Operations/MeasureOp.cpp
